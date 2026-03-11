@@ -64,22 +64,20 @@ export function SettingsPanel() {
   }
 
   return (
-    <div className="flex flex-col h-full p-4 sm:p-6 pb-24 max-w-2xl mx-auto w-full">
-      <h2 className="text-2xl font-display font-bold text-foreground mb-6">Settings</h2>
+    <div className="min-h-screen bg-background px-8 py-6 pb-28 max-w-2xl mx-auto w-full space-y-8">
+      <h2 className="text-3xl font-display font-bold text-foreground mb-2">Settings</h2>
 
       {/* Account & Profile */}
-      <div className="mb-6">
-        <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+      <div>
+        <h3 className="text-base font-bold text-foreground mb-4 uppercase tracking-wide">
           Account & Profile
         </h3>
-        {!isLoading && (
-          isAuthenticated ? <UserProfileCard /> : <LoginPrompt />
-        )}
+        {isAuthenticated ? <UserProfileCard /> : <LoginPrompt />}
       </div>
 
       {/* Trigger Settings */}
-      <div className="mb-6">
-        <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+      <div>
+        <h3 className="text-base font-bold text-foreground mb-4 uppercase tracking-wide">
           SOS Triggers
         </h3>
         <div className="glass rounded-2xl overflow-hidden divide-y divide-border">
@@ -103,8 +101,21 @@ export function SettingsPanel() {
             action={
               <Switch
                 checked={settings.shakeDetectionEnabled}
-                onCheckedChange={(checked) => 
+                onCheckedChange={(checked) =>
                   updateSettings({ shakeDetectionEnabled: checked })
+                }
+              />
+            }
+          />
+          <SettingItem
+            icon={<Mic className="w-5 h-5" />}
+            label="Background Voice Guard"
+            description="Motion-triggered voice detection when app is closed"
+            action={
+              <Switch
+                checked={settings.backgroundVoiceDetectionEnabled}
+                onCheckedChange={(checked) =>
+                  updateSettings({ backgroundVoiceDetectionEnabled: checked })
                 }
               />
             }

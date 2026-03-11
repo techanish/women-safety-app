@@ -4,6 +4,7 @@ import type { NotificationType, NotificationCategory } from '@/types/notificatio
 // We'll use a module-level store for the addNotification function
 // This will be set by the NotificationProvider
 let addNotificationFn: ((notification: any) => void) | null = null;
+let isTrackingNotification = false; // Prevent infinite loops
 
 export function setAddNotification(fn: (notification: any) => void) {
   addNotificationFn = fn;
@@ -57,7 +58,25 @@ function getTitleFromType(type: NotificationType): string {
 }
 
 function trackNotification(type: NotificationType, message: string) {
-  if (addNotificationFn) {
+  // Prevent infinite loops
+  if (isTrackingNotification || !addNotificationFn) {
+    return;
+  }
+
+  // Skip tracking for generic success/info messages that don't have safety context
+  const lowerMsg = message.toLowerCase();
+  if (
+    lowerMsg === 'success' ||
+    lowerMsg === 'logged in successfully' ||
+    lowerMsg === 'profile updated' ||
+    lowerMsg.includes('welcome back') ||
+    lowerMsg.includes('welcome!')
+  ) {
+    return; // Don't track these generic messages
+  }
+
+  try {
+    isTrackingNotification = true;
     const { category, isSafetyAlert } = determineCategoryAndSafety(message);
 
     addNotificationFn({
@@ -67,6 +86,8 @@ function trackNotification(type: NotificationType, message: string) {
       message,
       isSafetyAlert,
     });
+  } finally {
+    isTrackingNotification = false;
   }
 }
 
@@ -96,7 +117,6 @@ export const toast = {
     return sonnerToast.loading(message, data);
   },
 
-  // For backward compatibility with other sonner methods
   promise: sonnerToast.promise,
   custom: sonnerToast.custom,
   message: sonnerToast.message,

@@ -1,10 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
-import { saveUserProfile, getUserProfile, cacheSession, getCachedSession, clearCachedSession } from '@/lib/offlineDB';
+import { saveUserProfile, getUserProfile } from '@/lib/offlineDB';
+import { saveProfileToSupabase, loadProfileByPhone, getCurrentSession, signOut as supabaseSignOut } from '@/lib/supabase';
+import { saveSession, getSession, clearSession, saveProfile, getProfile, clearAll } from '@/lib/sessionStorage';
 import { toast } from '@/lib/toast';
 
 export interface UserProfile {
   id: string;
-  clerkUserId?: string;
+  supabaseUserId?: string;
   name: string;
   fatherName: string;
   motherName: string;
@@ -22,7 +24,7 @@ export interface UserProfile {
 }
 
 export interface CachedSession {
-  clerkUserId: string;
+  userId: string;
   sessionToken: string;
   expiresAt: number;
   phoneNumber: string;
@@ -37,7 +39,7 @@ interface AuthContextType {
   cachedSession: CachedSession | null;
   updateProfile: (profile: Partial<UserProfile>) => Promise<void>;
   refreshProfile: () => Promise<void>;
-  loginWithClerk: (phoneNumber: string, otp: string, clerkUserId: string, sessionToken: string) => Promise<void>;
+  loginWithSupabase: (phoneNumber: string, userId: string, sessionToken: string) => Promise<void>;
   loginOffline: (phoneNumber: string) => Promise<void>;
   logout: () => Promise<void>;
   isSessionValid: () => boolean;
@@ -62,19 +64,90 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Load profile and cached session on mount
+  // Load session from native storage or Supabase Auth on mount
   useEffect(() => {
     const loadAuthData = async () => {
       try {
-        const profile = await getUserProfile();
-        if (profile) setUserProfile(profile);
+        console.log('[AuthContext] Loading auth data...');
 
-        const session = await getCachedSession();
-        if (session && session.expiresAt > Date.now()) {
-          setCachedSession(session as CachedSession);
+        // First, try to get session from native storage (Capacitor Preferences/localStorage)
+        const storedSession = await getSession();
+
+        if (storedSession) {
+          console.log('[AuthContext] Found stored session in native storage');
+          setCachedSession(storedSession);
+
+          // Try to load profile from native storage
+          const storedProfile = await getProfile();
+          if (storedProfile) {
+            setUserProfile(storedProfile);
+            console.log('[AuthContext] Profile loaded from native storage');
+          }
+
+          // Optionally sync with Supabase in background if online
+          if (navigator.onLine && storedSession.phoneNumber) {
+            try {
+              const supabaseSession = await getCurrentSession();
+              if (supabaseSession && supabaseSession.user) {
+                // Update stored session with fresh Supabase data
+                const updatedSession = {
+                  ...storedSession,
+                  sessionToken: supabaseSession.access_token,
+                  expiresAt: new Date(supabaseSession.expires_at || 0).getTime(),
+                };
+                await saveSession(updatedSession);
+                setCachedSession(updatedSession);
+                console.log('[AuthContext] Session refreshed from Supabase');
+              }
+
+              // Try to load profile from Supabase
+              const profile = await loadProfileByPhone(storedSession.phoneNumber);
+              if (profile) {
+                setUserProfile(profile);
+                await saveProfile(profile);
+                console.log('[AuthContext] Profile synced from Supabase');
+              }
+            } catch (e) {
+              console.warn('[AuthContext] Failed to sync with Supabase:', e);
+            }
+          }
+        } else {
+          // No stored session, try to get Supabase session
+          const supabaseSession = await getCurrentSession();
+          if (supabaseSession && supabaseSession.user) {
+            console.log('[AuthContext] Found active Supabase session');
+            const phoneNumber = supabaseSession.user.phone || '';
+
+            // Create and save session
+            const newSession = {
+              userId: supabaseSession.user.id,
+              sessionToken: supabaseSession.access_token,
+              expiresAt: new Date(supabaseSession.expires_at || 0).getTime(),
+              phoneNumber,
+              cachedAt: Date.now(),
+            };
+            await saveSession(newSession);
+            setCachedSession(newSession);
+
+            // Try to load profile from Supabase
+            if (phoneNumber) {
+              try {
+                const profile = await loadProfileByPhone(phoneNumber);
+                if (profile) {
+                  setUserProfile(profile);
+                  await saveProfile(profile);
+                  console.log('[AuthContext] Profile loaded and saved from Supabase');
+                }
+              } catch (e) {
+                console.warn('[AuthContext] Failed to load profile:', e);
+              }
+            }
+          } else {
+            console.log('[AuthContext] No session found');
+          }
         }
       } catch (e) {
-        console.error('Failed to load auth data:', e);
+        console.error('[AuthContext] Failed to load auth data:', e);
       } finally {
         setIsLoading(false);
       }
@@ -83,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateProfile = useCallback(async (updates: Partial<UserProfile>) => {
+    console.log('[updateProfile] Starting profile update');
     const current = userProfile || {
       id: crypto.randomUUID(),
       name: '', fatherName: '', motherName: '', age: 0,
@@ -90,8 +164,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       languagePreference: 'English', createdAt: Date.now(), updatedAt: Date.now(),
     };
     const updated: UserProfile = { ...current, ...updates, updatedAt: Date.now() };
-    await saveUserProfile(updated);
+
+    // Set in memory immediately
     setUserProfile(updated);
+    console.log('[updateProfile] Profile updated in memory');
+
+    // Save to native storage (Capacitor Preferences/localStorage) - blocking for reliability
+    try {
+      await saveProfile(updated);
+      console.log('[updateProfile] Profile saved to native storage');
+    } catch (error) {
+      console.error('[updateProfile] Failed to save to native storage:', error);
+    }
+
+    // Save to Supabase (non-blocking)
+    Promise.race([
+      saveProfileToSupabase(updated),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Supabase update timeout')), 5000))
+    ]).then((success) => {
+      if (success) {
+        console.log('[updateProfile] Profile saved to Supabase successfully');
+      } else {
+        console.warn('[updateProfile] Failed to save profile to Supabase');
+      }
+    }).catch((error) => {
+      console.warn('[updateProfile] Failed to save profile to Supabase:', error);
+    });
+
+    // Save to IndexedDB (non-blocking, for backward compatibility)
+    Promise.race([
+      saveUserProfile(updated),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('IndexedDB update timeout')), 10000))
+    ]).then(() => {
+      console.log('[updateProfile] Profile saved to IndexedDB successfully');
+    }).catch((error) => {
+      console.warn('[updateProfile] Failed to save profile to IndexedDB:', error);
+    });
+
     toast.success('Profile updated');
   }, [userProfile]);
 
@@ -100,68 +209,127 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (profile) setUserProfile(profile);
   }, []);
 
-  const loginWithClerk = useCallback(async (
+  const loginWithSupabase = useCallback(async (
     phoneNumber: string,
-    otp: string,
-    clerkUserId: string,
+    userId: string,
     sessionToken: string
   ) => {
     try {
-      // Calculate session expiration (24 hours)
-      const expiresAt = Date.now() + (24 * 60 * 60 * 1000);
+      console.log('[loginWithSupabase] Starting login process');
 
-      // Cache session for offline use
+      // Calculate session expiration (7 days for Supabase)
+      const expiresAt = Date.now() + (7 * 24 * 60 * 60 * 1000);
+
+      // Cache session
       const session: CachedSession = {
-        clerkUserId,
+        userId,
         sessionToken,
         expiresAt,
         phoneNumber,
         cachedAt: Date.now(),
       };
-      await cacheSession(session);
-      setCachedSession(session);
 
-      // Update profile with Clerk ID
-      const profile = userProfile || {
+      // Set session in memory immediately
+      setCachedSession(session);
+      console.log('[loginWithSupabase] Session set in memory');
+
+      // Save session to native storage (Capacitor Preferences/localStorage) - blocking for reliability
+      try {
+        await saveSession(session);
+        console.log('[loginWithSupabase] Session saved to native storage');
+      } catch (error) {
+        console.error('[loginWithSupabase] Failed to save session:', error);
+      }
+
+      // Try to load existing profile from Supabase
+      console.log('[loginWithSupabase] Loading profile from Supabase...');
+      let existingProfile = null;
+
+      try {
+        existingProfile = await Promise.race([
+          loadProfileByPhone(phoneNumber),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Supabase load timeout')), 5000))
+        ]) as any;
+
+        if (existingProfile) {
+          console.log('[loginWithSupabase] Existing profile loaded');
+        } else {
+          console.log('[loginWithSupabase] No existing profile, will create new');
+        }
+      } catch (error: any) {
+        console.warn('[loginWithSupabase] Failed to load profile:', error.message);
+      }
+
+      const profile = existingProfile || {
         id: crypto.randomUUID(),
         name: '', fatherName: '', motherName: '', age: 0,
         phone: phoneNumber, email: '', aadharNumber: '', address: '',
         languagePreference: 'English', createdAt: Date.now(), updatedAt: Date.now(),
       };
-      
+
       const updated: UserProfile = {
         ...profile,
-        clerkUserId,
+        supabaseUserId: userId,
         phone: phoneNumber,
         updatedAt: Date.now(),
       };
-      
-      await saveUserProfile(updated);
+
+      // Set profile in memory immediately
       setUserProfile(updated);
-      toast.success('Logged in successfully');
+      console.log('[loginWithSupabase] Profile set in memory');
+
+      // Save to native storage (Capacitor Preferences/localStorage) - blocking for reliability
+      try {
+        await saveProfile(updated);
+        console.log('[loginWithSupabase] Profile saved to native storage');
+      } catch (error) {
+        console.error('[loginWithSupabase] Failed to save profile to native storage:', error);
+      }
+
+      // Save to Supabase and IndexedDB (non-blocking, for backward compatibility)
+      Promise.race([
+        saveProfileToSupabase(updated),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Supabase save timeout')), 5000))
+      ]).then((success) => {
+        if (success) {
+          console.log('[loginWithSupabase] Profile saved to Supabase');
+        }
+      }).catch((error) => {
+        console.warn('[loginWithSupabase] Failed to save to Supabase:', error);
+      });
+
+      Promise.race([
+        saveUserProfile(updated),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('IndexedDB save timeout')), 10000))
+      ]).then(() => {
+        console.log('[loginWithSupabase] Profile saved to IndexedDB');
+      }).catch((error) => {
+        console.warn('[loginWithSupabase] Failed to save to IndexedDB:', error);
+      });
+
+      console.log('[loginWithSupabase] Login complete');
     } catch (error) {
-      console.error('Clerk login error:', error);
-      toast.error('Failed to login with Clerk');
+      console.error('Supabase login error:', error);
+      toast.error('Failed to login');
       throw error;
     }
-  }, [userProfile]);
+  }, []);
 
   const loginOffline = useCallback(async (phoneNumber: string) => {
     try {
-      // For offline login, just create/update profile
       const profile = userProfile || {
         id: crypto.randomUUID(),
         name: '', fatherName: '', motherName: '', age: 0,
         phone: phoneNumber, email: '', aadharNumber: '', address: '',
         languagePreference: 'English', createdAt: Date.now(), updatedAt: Date.now(),
       };
-      
+
       const updated: UserProfile = {
         ...profile,
         phone: phoneNumber,
         updatedAt: Date.now(),
       };
-      
+
       await saveUserProfile(updated);
       setUserProfile(updated);
       toast.success('Logged in with cached session');
@@ -174,9 +342,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await clearCachedSession();
+      console.log('[logout] Starting logout');
+
+      // Clear in-memory state immediately
       setCachedSession(null);
       setUserProfile(null);
+      console.log('[logout] Cleared in-memory state');
+
+      // Clear native storage (Capacitor Preferences/localStorage) - blocking for reliability
+      try {
+        await clearAll();
+        console.log('[logout] Cleared native storage');
+      } catch (error) {
+        console.error('[logout] Failed to clear native storage:', error);
+      }
+
+      // Sign out from Supabase (non-blocking)
+      Promise.race([
+        supabaseSignOut(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Signout timeout')), 3000))
+      ]).then(() => {
+        console.log('[logout] Signed out from Supabase');
+      }).catch((error) => {
+        console.warn('[logout] Failed to sign out from Supabase:', error);
+      });
+
       toast.success('Logged out');
     } catch (error) {
       console.error('Logout error:', error);
@@ -191,14 +381,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      isAuthenticated: !!userProfile?.phone && isSessionValid(),
+      isAuthenticated: !!userProfile?.phone,
       isLoading,
       isOnline,
       userProfile,
       cachedSession,
       updateProfile,
       refreshProfile,
-      loginWithClerk,
+      loginWithSupabase,
       loginOffline,
       logout,
       isSessionValid,

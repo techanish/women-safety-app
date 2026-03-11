@@ -72,47 +72,73 @@ export function SOSActiveOverlay() {
 
   // Save recordings when SOS ends
   const handleStopSOS = useCallback(async (isSafe: boolean) => {
-    // Stop recording and save
-    stopRecording();
-    
-    // Create recording entries for alert history
-    if (currentAlertId && (audioUrl || videoUrl)) {
-      const recordings: AlertRecording[] = [];
-      
-      if (videoUrl) {
-        recordings.push({
-          id: crypto.randomUUID(),
-          type: 'video',
-          url: videoUrl,
-          duration: duration,
-          timestamp: Date.now() - (duration * 1000),
-        });
+    console.log('🛑 Stopping SOS, alertId:', currentAlertId);
+
+    // Stop recording and save videos
+    await stopRecording(currentAlertId || undefined);
+
+    // Wait longer for the recording to be fully saved to filesystem
+    console.log('⏳ Waiting for recording to save...');
+
+    // Poll for recordings with retry logic (up to 10 seconds)
+    if (currentAlertId) {
+      let recordings: AlertRecording[] = [];
+      let attempts = 0;
+      const maxAttempts = 20; // 20 attempts * 500ms = 10 seconds max
+
+      while (attempts < maxAttempts) {
+        try {
+          const key = `recordings_${currentAlertId}`;
+          const stored = localStorage.getItem(key);
+
+          console.log(`🔍 Attempt ${attempts + 1}: Looking for recordings with key:`, key, 'Found:', !!stored);
+
+          if (stored) {
+            const savedRecordings = JSON.parse(stored);
+            console.log('📹 Found recordings:', savedRecordings);
+            const { getRecordingUri } = await import('@/lib/fileStorage');
+
+            // Get playback URIs for all recordings
+            recordings = await Promise.all(
+              savedRecordings.map(async (rec: any) => ({
+                id: rec.id,
+                type: rec.type,
+                url: await getRecordingUri(rec.filename),
+                duration: rec.duration,
+                timestamp: rec.timestamp,
+                filename: rec.filename, // Store filename for later retrieval
+              }))
+            );
+
+            updateAlertRecordings(currentAlertId, recordings);
+            console.log(`✅ ${recordings.length} recording(s) saved to alert history from filesystem`);
+            break; // Success, exit the loop
+          } else {
+            console.log(`⏳ Recordings not ready yet, waiting... (attempt ${attempts + 1}/${maxAttempts})`);
+          }
+        } catch (error) {
+          console.error('Error retrieving recordings:', error);
+        }
+
+        // Wait 500ms before next attempt
+        await new Promise(resolve => setTimeout(resolve, 500));
+        attempts++;
       }
-      
-      if (audioUrl) {
-        recordings.push({
-          id: crypto.randomUUID(),
-          type: 'audio',
-          url: audioUrl,
-          duration: duration,
-          timestamp: Date.now() - (duration * 1000),
-        });
-      }
-      
-      if (recordings.length > 0) {
-        updateAlertRecordings(currentAlertId, recordings);
+
+      if (attempts >= maxAttempts && recordings.length === 0) {
+        console.warn('⚠️ No recordings found after maximum wait time for alert:', currentAlertId);
       }
     }
-    
+
     // Stop siren
     stopSiren();
-    
+
     if (isSafe) {
       confirmSafe();
     } else {
       cancelSOS();
     }
-  }, [currentAlertId, audioUrl, videoUrl, duration, stopRecording, stopSiren, updateAlertRecordings, confirmSafe, cancelSOS]);
+  }, [currentAlertId, stopRecording, stopSiren, updateAlertRecordings, confirmSafe, cancelSOS]);
 
   if (!isSOSActive) return null;
 

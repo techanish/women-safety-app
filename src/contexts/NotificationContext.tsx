@@ -1,14 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { Notification, NotificationContextType, NotificationCategory } from '@/types/notification';
-import {
-  loadAllNotifications,
-  saveNotification,
-  markNotificationAsRead,
-  markAllNotificationsAsRead,
-  deleteNotification as dbDeleteNotification,
-  clearAllNotifications,
-  getNotificationCount,
-} from '@/lib/notificationDB';
 import { setAddNotification } from '@/lib/toast';
 
 const NotificationContext = createContext<NotificationContextType | null>(null);
@@ -17,19 +8,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  const loadNotifications = useCallback(async () => {
-    const loaded = await loadAllNotifications();
-    setNotifications(loaded);
-    const count = loaded.filter(n => !n.read).length;
-    setUnreadCount(count);
-  }, []);
-
-  // Load notifications from IndexedDB on mount
-  useEffect(() => {
-    loadNotifications();
-  }, [loadNotifications]);
-
-  const addNotification = useCallback(async (notificationData: Omit<Notification, 'id' | 'timestamp' | 'read'>) => {
+  const addNotification = useCallback((notificationData: Omit<Notification, 'id' | 'timestamp' | 'read'>) => {
     const newNotification: Notification = {
       ...notificationData,
       id: crypto.randomUUID(),
@@ -37,41 +16,29 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       read: false,
     };
 
-    // Save to IndexedDB
-    await saveNotification(newNotification);
-
-    // Update state
+    // Update state immediately
     setNotifications(prev => [newNotification, ...prev]);
     setUnreadCount(prev => prev + 1);
   }, []);
 
-  const markAsRead = useCallback(async (id: string) => {
-    await markNotificationAsRead(id);
-
+  const markAsRead = useCallback((id: string) => {
     setNotifications(prev =>
       prev.map(n => (n.id === id ? { ...n, read: true } : n))
     );
-
     setUnreadCount(prev => Math.max(0, prev - 1));
   }, []);
 
-  const markAllAsRead = useCallback(async () => {
-    await markAllNotificationsAsRead();
-
+  const markAllAsRead = useCallback(() => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     setUnreadCount(0);
   }, []);
 
-  const clearAll = useCallback(async () => {
-    await clearAllNotifications();
-
+  const clearAll = useCallback(() => {
     setNotifications([]);
     setUnreadCount(0);
   }, []);
 
-  const deleteNotification = useCallback(async (id: string) => {
-    await dbDeleteNotification(id);
-
+  const deleteNotification = useCallback((id: string) => {
     setNotifications(prev => {
       const notification = prev.find(n => n.id === id);
       const updated = prev.filter(n => n.id !== id);

@@ -128,13 +128,13 @@ export function LocationPanel() {
   };
 
   return (
-    <div className="flex flex-col h-full p-6 pb-24">
-      <h2 className="text-2xl font-display font-bold text-foreground mb-6">Location</h2>
+    <div className="min-h-screen bg-background px-8 py-6 pb-28 space-y-8">
+      <h2 className="text-3xl font-display font-bold text-foreground mb-2">Location</h2>
 
       {/* Current location card */}
-      <div className="glass p-4 rounded-2xl mb-6">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-2 rounded-lg bg-accent/20">
+      <div className="glass p-6 rounded-2xl">
+        <div className="flex items-center gap-4 mb-5">
+          <div className="p-3 rounded-xl bg-accent/20 border-2 border-accent/40 shadow-lg">
             <Navigation className="w-5 h-5 text-accent" />
           </div>
           <div>
@@ -146,10 +146,10 @@ export function LocationPanel() {
             </p>
           </div>
         </div>
-        <Button 
-          variant="accent" 
-          size="sm" 
-          className="w-full"
+        <Button
+          variant="accent"
+          size="sm"
+          className="w-full border-2 border-accent/40 shadow-lg hover:shadow-xl"
           onClick={handleShareLocation}
           disabled={isSendingSMS || !currentLocation}
         >

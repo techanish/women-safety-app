@@ -117,11 +117,24 @@
   }
 
   .glass {
-    @apply backdrop-blur-xl bg-card/80 border border-border/50;
+    @apply backdrop-blur-2xl bg-card/90 border-2 border-border/50;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4),
+                0 0 0 1px rgba(255, 255, 255, 0.05) inset,
+                0 2px 4px rgba(255, 255, 255, 0.08) inset;
   }
 
   .glass-strong {
-    @apply backdrop-blur-2xl bg-card/90 border border-border/60;
+    @apply backdrop-blur-3xl bg-card/95 border-2 border-border/60;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5),
+                0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+                0 2px 4px rgba(255, 255, 255, 0.1) inset;
+  }
+
+  .glass-card {
+    @apply backdrop-blur-2xl bg-gradient-to-br from-card/95 to-card/80 border-2 border-border/50;
+    box-shadow: 0 14px 44px rgba(0, 0, 0, 0.45),
+                0 0 0 1px rgba(255, 255, 255, 0.06) inset,
+                0 2px 4px rgba(255, 255, 255, 0.09) inset;
   }
 
   .sos-pulse {

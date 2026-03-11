@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Bell } from 'lucide-react';
+import { Bell, UserCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SOSButton } from '@/components/SOSButton';
 import { QuickActions } from '@/components/QuickActions';
@@ -24,8 +24,13 @@ import { FakeCallSetup } from '@/components/FakeCallSetup';
 import { SafeRoutePanel } from '@/components/SafeRoutePanel';
 import { SafetyProvider, useSafety } from '@/contexts/SafetyContext';
 import { useNotifications } from '@/contexts/NotificationContext';
+import { useAppAuth } from '@/contexts/AuthContext';
+import { AuthFlow } from '@/components/auth/AuthFlow';
 import { useVoiceDetection } from '@/hooks/useVoiceDetection';
+import { useShakeDetection } from '@/hooks/useShakeDetection';
+import { useBackgroundVoiceDetection } from '@/hooks/useBackgroundVoiceDetection';
 import { toast } from '@/lib/toast';
+import SafeHerLogo from '@/assets/SafeHer.png';
 
 function Dashboard() {
   const {
@@ -42,10 +47,12 @@ function Dashboard() {
   } = useSafety();
 
   const { unreadCount } = useNotifications();
+  const { isAuthenticated } = useAppAuth();
 
   const customPins = useCustomPins();
   const [activeTab, setActiveTab] = useState('home');
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showAuthFlow, setShowAuthFlow] = useState(false);
   const [showFakeCallSetup, setShowFakeCallSetup] = useState(false);
   const [showFakeCall, setShowFakeCall] = useState(false);
   const [fakeCallAnswered, setFakeCallAnswered] = useState(false);
@@ -127,6 +134,43 @@ function Dashboard() {
     enabled: voiceDetectionEnabled && !isSafeMode,
   });
 
+  // Shake detection for SOS trigger
+  const handleShakeDetected = useCallback(() => {
+    toast.error('Shake detected - triggering SOS!');
+    triggerSOS('shake');
+  }, [triggerSOS]);
+
+  useShakeDetection({
+    threshold: 25, // Increased from 15 to 25 for medium intensity (higher = less sensitive)
+    timeout: 2000, // 2 seconds between shake detections
+    onShake: handleShakeDetected,
+    enabled: settings.shakeDetectionEnabled && !isSafeMode && !showFakeCall, // Disable during fake call
+  });
+
+  // Background voice detection (motion-triggered)
+  const { isServiceRunning } = useBackgroundVoiceDetection();
+
+  // Check for pending SOS triggers from background service on app startup
+  useEffect(() => {
+    const checkPendingTrigger = async () => {
+      try {
+        const BackgroundVoiceDetection = (await import('@/lib/background-voice-detection')).default;
+        const result = await BackgroundVoiceDetection.checkPendingTrigger();
+
+        if (result.hasPending && result.keyword) {
+          console.log('Pending SOS trigger detected:', result.keyword);
+          toast.error(`Emergency detected while app was closed: "${result.keyword}"`);
+          // Trigger SOS immediately
+          triggerSOS('voice');
+        }
+      } catch (error) {
+        console.error('Error checking pending trigger:', error);
+      }
+    };
+
+    checkPendingTrigger();
+  }, [triggerSOS]);
+
   const handleFakeCallSetup = () => {
     setShowFakeCallSetup(true);
   };
@@ -189,31 +233,47 @@ function Dashboard() {
         return <SettingsPanel />;
       default:
         return (
-          <div className="flex flex-col h-full p-6 pb-20 sm:pb-24 md:pb-28 safe-area-top safe-area-bottom">
+          <div className="min-h-screen bg-background px-8 py-6 pb-28 space-y-8">
             {/* Header */}
-            <header className="flex items-center justify-between mb-6">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-display font-bold text-foreground">
-                  SafeHer
-                </h1>
-                <p className="text-sm text-muted-foreground">
-                  {isSafeMode
-                    ? 'Protected mode active'
-                    : isInSafeZone
-                    ? `In safe zone: ${currentSafeZone?.name}`
-                    : locationAddress || 'Your safety companion'}
-                </p>
+            <header className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-4">
+                <img
+                  src={SafeHerLogo}
+                  alt="SafeHer Logo"
+                  className="h-12 w-12 sm:h-14 sm:w-14 object-contain"
+                />
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-display font-bold text-foreground leading-tight">
+                    SafeHer
+                  </h1>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {isSafeMode
+                      ? 'Protected mode active'
+                      : isInSafeZone
+                      ? `In safe zone: ${currentSafeZone?.name}`
+                      : locationAddress || 'Your safety companion'}
+                  </p>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 {voiceDetectionEnabled && !isSafeMode && (
-                  <span className="text-xs px-2 py-1 rounded-full bg-accent/20 text-accent">
+                  <span className="text-xs px-3 py-2 rounded-full bg-accent/20 text-accent border-2 border-accent/40 font-bold shadow-lg">
                     🎤 Listening
                   </span>
                 )}
-                <Button variant="ghost" size="icon" className="relative" onClick={() => setShowNotifications(true)}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="hover:bg-card/80 border-2 border-primary/40 shadow-md"
+                  onClick={() => isAuthenticated ? setActiveTab('settings') : setShowAuthFlow(true)}
+                  title={isAuthenticated ? "View Profile" : "Sign In"}
+                >
+                  <UserCircle className={isAuthenticated ? "w-5 h-5 text-safe" : "w-5 h-5 text-primary"} />
+                </Button>
+                <Button variant="ghost" size="icon" className="relative hover:bg-card/80 border-2 border-border/40 shadow-md" onClick={() => setShowNotifications(true)}>
                   <Bell className="w-5 h-5" />
                   {unreadCount > 0 && (
-                    <span className="absolute top-0 right-0 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-[10px] text-destructive-foreground font-medium">
+                    <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-[10px] text-destructive-foreground font-bold border-2 border-background shadow-lg">
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
@@ -225,15 +285,18 @@ function Dashboard() {
             <SafeModeToggle />
 
             {/* SOS Button Section */}
-            <div className="flex-1 flex flex-col items-center justify-center py-8">
+            <div className="flex flex-col items-center justify-center py-10">
               <SOSButton size="large" />
-              <p className="mt-4 text-sm text-muted-foreground text-center">
+              <p className="mt-6 text-base text-muted-foreground text-center font-medium">
                 Tap to instantly trigger emergency alert
               </p>
             </div>
 
             {/* Location Map */}
-            <div className="mb-6">
+            <div>
+              <h3 className="text-base font-bold text-foreground mb-4 uppercase tracking-wide">
+                Live Location
+              </h3>
               <AdvancedOpenStreetMap 
                 onOpenDownloadUI={() => setIsOfflineMapOpen(true)}
                 onOpenRoutes={() => setIsRouteTrackingOpen(true)}
@@ -248,8 +311,8 @@ function Dashboard() {
             </div>
 
             {/* Quick Actions */}
-            <div className="mb-6">
-              <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+            <div>
+              <h3 className="text-base font-bold text-foreground mb-4 uppercase tracking-wide">
                 Quick Actions
               </h3>
               <QuickActions
@@ -264,18 +327,28 @@ function Dashboard() {
 
             {/* Emergency contacts reminder */}
             {emergencyContacts.length === 0 && (
-              <div className="p-4 rounded-2xl bg-primary/10 border border-primary/20 mb-4">
-                <p className="text-sm text-primary font-medium">
-                  ⚠️ Add emergency contacts for SOS alerts
-                </p>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="mt-2 text-primary"
-                  onClick={() => setShowContacts(true)}
-                >
-                  Add contacts →
-                </Button>
+              <div className="p-6 rounded-3xl bg-gradient-to-br from-primary/15 to-primary/5 border-2 border-primary/40 shadow-2xl">
+                <div className="flex items-start gap-4">
+                  <div className="p-3 rounded-xl bg-primary/20 border-2 border-primary/30 shadow-md">
+                    <span className="text-3xl">⚠️</span>
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-base text-primary font-bold mb-2">
+                      Add emergency contacts for SOS alerts
+                    </p>
+                    <p className="text-sm text-primary/90 mb-4 leading-relaxed">
+                      Your contacts will be notified instantly when you trigger an emergency
+                    </p>
+                    <Button
+                      variant="ghost"
+                      size="default"
+                      className="text-primary hover:bg-primary/20 border-2 border-primary/40 font-bold shadow-md hover:shadow-lg transition-all"
+                      onClick={() => setShowContacts(true)}
+                    >
+                      Add contacts →
+                    </Button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -284,9 +357,9 @@ function Dashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <>
       {renderContent()}
-      
+
       {/* Bottom Navigation */}
       <BottomNav activeTab={activeTab} onTabChange={setActiveTab} />
 
@@ -353,7 +426,17 @@ function Dashboard() {
 
       {/* Notification Panel */}
       <NotificationPanel open={showNotifications} onOpenChange={setShowNotifications} />
-    </div>
+
+      {/* Auth Flow Dialog */}
+      <AuthFlow
+        open={showAuthFlow}
+        onOpenChange={setShowAuthFlow}
+        onSuccess={() => {
+          setShowAuthFlow(false);
+          toast.success('Successfully signed in!');
+        }}
+      />
+    </>
   );
 }
 

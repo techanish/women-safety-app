@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSafety } from '@/contexts/SafetyContext';
+import { Capacitor } from '@capacitor/core';
+import { VoiceRecorder } from 'capacitor-voice-recorder';
 
 // Extend Window interface for Speech Recognition
 declare global {
@@ -34,12 +36,7 @@ export function useVoiceDetection({
   const lastSpeechTimeRef = useRef<number>(Date.now());
   const isStoppedRef = useRef<boolean>(false);
 
-  const startListening = useCallback(() => {
-    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-      console.warn('Speech recognition not supported in this browser');
-      return;
-    }
-
+  const startListening = useCallback(async () => {
     // Don't start if in safe mode
     if (isSafeMode) {
       console.log('Voice detection disabled in safe mode');
@@ -48,6 +45,43 @@ export function useVoiceDetection({
 
     if (isStoppedRef.current) {
       console.debug('Voice detection: already stopped, not starting');
+      return;
+    }
+
+    // Check if we're on native platform (Android/iOS)
+    const isNative = Capacitor.isNativePlatform();
+
+    if (isNative) {
+      // Use Capacitor VoiceRecorder for native platforms
+      try {
+        // Check and request permissions
+        const permissionStatus = await VoiceRecorder.requestAudioRecordingPermission();
+        if (!permissionStatus.value) {
+          console.warn('Microphone permission denied');
+          return;
+        }
+
+        // On native, we'll use continuous recording with keyword detection
+        // This is a simplified approach - for production, consider using a native plugin
+        // with proper speech-to-text capabilities
+        console.log('Voice detection enabled on native platform');
+        console.log('Note: Full speech recognition requires additional native implementation');
+        setIsListening(true);
+
+        // For now, we'll fall back to web speech recognition if available
+        // In a full production app, you'd implement native speech recognition
+        if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+          console.warn('Web speech recognition not available on this device');
+          return;
+        }
+      } catch (error) {
+        console.error('Failed to setup voice recording on native:', error);
+        return;
+      }
+    }
+
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+      console.warn('Speech recognition not supported in this browser');
       return;
     }
 
@@ -129,12 +163,16 @@ export function useVoiceDetection({
             break;
           case 'network':
             console.warn('Speech Recognition: Network error - check internet connection');
+            toast.error('Voice detection requires internet connection');
             break;
           case 'audio-capture':
             console.warn('Speech Recognition: No microphone available');
+            toast.error('No microphone detected');
             break;
           case 'not-allowed':
-            console.warn('Speech Recognition: Microphone access denied - check permissions');
+            console.error('Microphone permission denied');
+            toast.error('Microphone permission denied. Voice commands disabled.');
+            isStoppedRef.current = true; // Stop trying to restart
             break;
           case 'aborted':
             console.debug('Speech recognition was aborted');
@@ -146,32 +184,24 @@ export function useVoiceDetection({
 
       recognition.onend = () => {
         console.debug('Speech recognition ended');
-        // Auto-restart immediately if still enabled and not in safe mode
-        // This handles the "no-speech" timeout which is a normal occurrence
-        if (enabled && !isSafeMode && !isStoppedRef.current) {
-          console.debug('Restarting speech recognition (likely due to no-speech timeout)');
+        // Auto-restart if still enabled and not stopped
+        if (enabled && !isStoppedRef.current) {
+          console.debug('Restarting speech recognition...');
+          // Clear any existing restart timeout
           if (restartTimeoutRef.current) {
             clearTimeout(restartTimeoutRef.current);
           }
+          // Debounce restart to prevent rapid restarts
           restartTimeoutRef.current = setTimeout(() => {
             try {
               if (!isStoppedRef.current) {
                 recognition.start();
+                console.log('✅ Speech recognition restarted');
               }
-            } catch (e) {
-              console.debug('Could not restart recognition:', (e as Error).message);
-              // If restart fails, try again after delay
-              restartTimeoutRef.current = setTimeout(() => {
-                try {
-                  if (!isStoppedRef.current) {
-                    recognition.start();
-                  }
-                } catch (err) {
-                  console.warn('Failed to restart recognition after retry:', err);
-                }
-              }, 2000);
+            } catch (error) {
+              console.debug('Could not restart recognition:', (error as Error).message);
             }
-          }, 100);
+          }, 500); // 500ms debounce
         } else {
           setIsListening(false);
         }

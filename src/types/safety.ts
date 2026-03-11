@@ -55,6 +55,7 @@ export interface AppSettings {
   language: string;
   sirenEnabled: boolean;
   backgroundTrackingEnabled: boolean;
+  backgroundVoiceDetectionEnabled: boolean;
   lowBatteryAlertEnabled: boolean;
   safeMode: boolean;
 }
@@ -76,4 +77,5 @@ export interface AlertRecording {
   url: string;
   duration: number;
   timestamp: number;
+  filename?: string; // Filename for retrieving from device filesystem
 }

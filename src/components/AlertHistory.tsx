@@ -61,14 +61,18 @@ export function AlertHistory() {
     : 100;
 
   return (
-    <div className="flex flex-col h-full p-6 pb-24">
-      <h2 className="text-2xl font-display font-bold text-foreground mb-2">History</h2>
-      <p className="text-muted-foreground mb-6">Past alerts and safety events</p>
+    <div className="min-h-screen bg-background px-8 py-6 pb-28 space-y-8">
+      <div>
+        <h2 className="text-3xl font-display font-bold text-foreground mb-2">History</h2>
+        <p className="text-muted-foreground">Past alerts and safety events</p>
+      </div>
 
       {alertHistory.length === 0 ? (
-        <div className="glass p-6 rounded-2xl text-center">
-          <CheckCircle className="w-12 h-12 text-safe mx-auto mb-3" />
-          <h3 className="font-semibold text-foreground mb-1">No Alerts Yet</h3>
+        <div className="glass p-8 rounded-2xl text-center">
+          <div className="p-3 rounded-2xl bg-safe/20 border border-safe/30 w-fit mx-auto mb-4">
+            <CheckCircle className="w-12 h-12 text-safe" />
+          </div>
+          <h3 className="font-semibold text-foreground mb-2">No Alerts Yet</h3>
           <p className="text-sm text-muted-foreground">
             Your alert history will appear here when you trigger an SOS or other safety feature.
           </p>
@@ -79,16 +83,16 @@ export function AlertHistory() {
             {alertHistory.map((alert) => (
               <div
                 key={alert.id}
-                className="glass p-4 rounded-2xl"
+                className="glass p-5 rounded-2xl hover:bg-card/90 transition-all"
               >
                 <div className="flex items-start gap-3">
                   <div className={cn(
-                    "p-2 rounded-lg",
-                    alert.type === 'sos' && "bg-primary/20",
-                    alert.type === 'checkin' && "bg-accent/20",
-                    alert.type === 'safezone' && "bg-warning/20",
-                    alert.type === 'route_deviation' && "bg-primary/20",
-                    alert.type === 'lowbattery' && "bg-muted"
+                    "p-2.5 rounded-xl border shadow-md",
+                    alert.type === 'sos' && "bg-primary/20 border-primary/30",
+                    alert.type === 'checkin' && "bg-accent/20 border-accent/30",
+                    alert.type === 'safezone' && "bg-warning/20 border-warning/30",
+                    alert.type === 'route_deviation' && "bg-primary/20 border-primary/30",
+                    alert.type === 'lowbattery' && "bg-muted border-border/40"
                   )}>
                     {getIcon(alert.type)}
                   </div>
@@ -98,11 +102,11 @@ export function AlertHistory() {
                         {getLabel(alert.type)}
                       </span>
                       {alert.resolved ? (
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-safe/20 text-safe">
+                        <span className="text-xs px-2.5 py-1 rounded-full bg-safe/20 text-safe border border-safe/30 font-semibold">
                           Resolved
                         </span>
                       ) : (
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-warning/20 text-warning">
+                        <span className="text-xs px-2.5 py-1 rounded-full bg-warning/20 text-warning border border-warning/30 font-semibold">
                           Active
                         </span>
                       )}

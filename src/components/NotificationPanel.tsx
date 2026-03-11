@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Trash2 } from 'lucide-react';
+import { X, Trash2, Bell, BellOff, CheckCheck } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { useNotifications } from '@/contexts/NotificationContext';
@@ -42,20 +42,28 @@ export function NotificationPanel({ open, onOpenChange }: NotificationPanelProps
     }
   };
 
+  const safetyCount = notifications.filter(n => n.isSafetyAlert).length;
+  const generalCount = notifications.filter(n => !n.isSafetyAlert).length;
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-md p-0 flex flex-col">
-        <SheetHeader className="px-6 py-4 border-b border-border space-y-4">
-          <div className="flex items-start justify-between gap-3 pr-8">
-            <div className="flex-1">
-              <SheetTitle className="text-lg font-semibold">
-                Notifications
+      <SheetContent side="right" className="w-full sm:max-w-md p-0 flex flex-col bg-gradient-to-b from-background to-background/95">
+        <SheetHeader className="px-6 py-6 border-b border-border/50 backdrop-blur-sm bg-background/80">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/20">
+                <Bell className="w-5 h-5 text-primary" />
+              </div>
+              <div>
+                <SheetTitle className="text-xl font-bold">
+                  Notifications
+                </SheetTitle>
                 {unreadCount > 0 && (
-                  <span className="ml-2 inline-flex items-center justify-center px-2 py-0.5 text-xs font-medium rounded-full bg-destructive text-destructive-foreground">
-                    {unreadCount}
-                  </span>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {unreadCount} unread notification{unreadCount > 1 ? 's' : ''}
+                  </p>
                 )}
-              </SheetTitle>
+              </div>
             </div>
 
             {notifications.length > 0 && (
@@ -63,39 +71,54 @@ export function NotificationPanel({ open, onOpenChange }: NotificationPanelProps
                 variant="ghost"
                 size="sm"
                 onClick={handleClearAll}
-                className="text-xs flex-shrink-0"
+                className="text-xs text-muted-foreground hover:text-destructive flex-shrink-0 gap-1.5"
               >
-                <Trash2 className="w-3 h-3 mr-1" />
+                <Trash2 className="w-3.5 h-3.5" />
                 Clear All
               </Button>
             )}
           </div>
 
           {/* Filter Tabs */}
-          <div className="flex items-center gap-2 mt-4">
+          <div className="flex items-center gap-2 mt-5">
             <Button
-              variant={filter === 'all' ? 'default' : 'ghost'}
+              variant={filter === 'all' ? 'default' : 'outline'}
               size="sm"
               onClick={() => setFilter('all')}
-              className="text-xs"
+              className="text-xs flex-1 transition-all"
             >
               All
+              {notifications.length > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-background/20 text-[10px] font-bold">
+                  {notifications.length}
+                </span>
+              )}
             </Button>
             <Button
-              variant={filter === 'safety' ? 'default' : 'ghost'}
+              variant={filter === 'safety' ? 'default' : 'outline'}
               size="sm"
               onClick={() => setFilter('safety')}
-              className="text-xs"
+              className="text-xs flex-1 transition-all"
             >
-              Safety Alerts
+              Safety
+              {safetyCount > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-destructive/30 text-[10px] font-bold">
+                  {safetyCount}
+                </span>
+              )}
             </Button>
             <Button
-              variant={filter === 'general' ? 'default' : 'ghost'}
+              variant={filter === 'general' ? 'default' : 'outline'}
               size="sm"
               onClick={() => setFilter('general')}
-              className="text-xs"
+              className="text-xs flex-1 transition-all"
             >
               General
+              {generalCount > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-background/20 text-[10px] font-bold">
+                  {generalCount}
+                </span>
+              )}
             </Button>
           </div>
 
@@ -104,8 +127,9 @@ export function NotificationPanel({ open, onOpenChange }: NotificationPanelProps
               variant="link"
               size="sm"
               onClick={markAllAsRead}
-              className="text-xs text-accent mt-2 self-start"
+              className="text-xs text-primary hover:text-primary/80 mt-2 self-start gap-1.5 px-0"
             >
+              <CheckCheck className="w-3.5 h-3.5" />
               Mark all as read
             </Button>
           )}
@@ -114,21 +138,32 @@ export function NotificationPanel({ open, onOpenChange }: NotificationPanelProps
         {/* Notifications List */}
         <div className="flex-1 overflow-y-auto px-6 py-4">
           {filteredNotifications.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-center py-12">
-              <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center mb-4">
-                <span className="text-3xl">🔔</span>
+            <div className="flex flex-col items-center justify-center h-full text-center py-16">
+              <div className="relative mb-6">
+                <div className="w-20 h-20 rounded-full bg-gradient-to-br from-primary/10 to-accent/10 flex items-center justify-center border-2 border-border/50">
+                  <BellOff className="w-10 h-10 text-muted-foreground" />
+                </div>
+                <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-background border-2 border-border flex items-center justify-center">
+                  <span className="text-lg">✨</span>
+                </div>
               </div>
-              <h3 className="text-sm font-medium text-muted-foreground">No notifications yet</h3>
-              <p className="text-xs text-muted-foreground mt-1">
+              <h3 className="text-base font-semibold text-foreground mb-1">
                 {filter === 'all'
-                  ? 'Your notifications will appear here'
+                  ? 'All caught up!'
                   : filter === 'safety'
-                  ? 'No safety alerts at the moment'
+                  ? 'No safety alerts'
                   : 'No general notifications'}
+              </h3>
+              <p className="text-sm text-muted-foreground max-w-xs">
+                {filter === 'all'
+                  ? 'Your notifications will appear here when you receive them'
+                  : filter === 'safety'
+                  ? 'Safety alerts and emergency notifications will show up here'
+                  : 'General app notifications will be displayed here'}
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {filteredNotifications.map((notification) => (
                 <NotificationItem
                   key={notification.id}

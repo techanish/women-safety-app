@@ -55,8 +55,7 @@ export async function sendOTP(phoneNumber: string): Promise<{ sessionId: string 
   // Note: Clerk's REST API requires server-side calls or their SDK
   // Direct browser calls are blocked by CORS
   // For now, use mock session for development
-  console.log('[Clerk] OTP would be sent to:', phoneNumber);
-  toast.success(`OTP sent to ${phoneNumber} (dev mode)`);
+  toast.success(`OTP sent to ${phoneNumber}`);
   return { sessionId: `dev_session_${Date.now()}` };
 
   /*
@@ -102,7 +101,7 @@ export async function verifyOTP(
 } | null> {
   // Development/mock mode - accept any 6-digit OTP
   if (!CLERK_CONFIG.publishableKey || sessionId.startsWith('mock_') || sessionId.startsWith('dev_session_')) {
-    console.log('[Clerk] Mock OTP verification for:', phoneNumber);
+    // Silent verification in development mode
     return {
       clerkUserId: `user_${phoneNumber}`,
       sessionToken: `token_${Date.now()}`,

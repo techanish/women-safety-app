@@ -3,8 +3,9 @@ import { Phone, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { sendOTP } from '@/integrations/clerk';
+import { signInWithPhone } from '@/lib/supabase';
 import { toast } from '@/lib/toast';
+import SafeHerLogo from '@/assets/SafeHer.png';
 
 interface PhoneNumberStepProps {
   onSuccess: (phoneNumber: string, sessionId: string) => void;
@@ -58,17 +59,25 @@ export function PhoneNumberStep({ onSuccess, initialPhone = '' }: PhoneNumberSte
     setError('');
 
     try {
-      const result = await sendOTP(`+91${phoneNumber}`);
+      // Add timeout to prevent hanging
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Request timeout')), 30000)
+      );
 
-      if (result && result.sessionId) {
-        toast.success('OTP sent successfully!');
-        onSuccess(`+91${phoneNumber}`, result.sessionId);
-      } else {
-        setError('Failed to send OTP. Please try again.');
-      }
-    } catch (err) {
+      const otpPromise = signInWithPhone(`+91${phoneNumber}`);
+
+      await Promise.race([otpPromise, timeoutPromise]);
+
+      toast.success('OTP sent successfully!');
+      // For Supabase, we don't get a sessionId, just pass the phone number
+      onSuccess(`+91${phoneNumber}`, 'supabase-otp');
+    } catch (err: any) {
       console.error('Error sending OTP:', err);
-      setError('Failed to send OTP. Please check your connection.');
+      if (err.message === 'Request timeout') {
+        setError('Request timed out. Please check your connection and try again.');
+      } else {
+        setError(err.message || 'Failed to send OTP. Please check your connection.');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -82,6 +91,15 @@ export function PhoneNumberStep({ onSuccess, initialPhone = '' }: PhoneNumberSte
 
   return (
     <div className="space-y-6">
+      {/* Logo */}
+      <div className="flex justify-center">
+        <img
+          src={SafeHerLogo}
+          alt="SafeHer Logo"
+          className="h-24 w-24 object-contain"
+        />
+      </div>
+
       {/* Offline Warning */}
       {!isOnline && (
         <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
@@ -93,7 +111,7 @@ export function PhoneNumberStep({ onSuccess, initialPhone = '' }: PhoneNumberSte
       )}
 
       {/* Header */}
-      <div className="space-y-2">
+      <div className="space-y-2 text-center">
         <h3 className="text-lg font-semibold">Enter Phone Number</h3>
         <p className="text-sm text-muted-foreground">
           We'll send you a one-time password to verify your number

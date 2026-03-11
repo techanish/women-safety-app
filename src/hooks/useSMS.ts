@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/lib/toast';
 import { Location, EmergencyContact } from '@/types/safety';
+import { sms, isNative } from '@/lib/capacitor';
 
 export function useSMS() {
   const [isSending, setIsSending] = useState(false);
@@ -17,27 +17,29 @@ export function useSMS() {
     }
 
     setIsSending(true);
-    
+
     try {
       const phoneNumbers = contacts.map(c => c.phone);
-      const message = `🆘 EMERGENCY ALERT!\n\nI need help immediately. This is an automated SOS alert from SafeHer app.`;
+      const mapsUrl = currentLocation
+        ? `https://maps.google.com/?q=${currentLocation.latitude},${currentLocation.longitude}`
+        : 'Location unavailable';
 
-      const { data, error } = await supabase.functions.invoke('send-sms', {
-        body: {
-          phoneNumbers,
-          message,
-          location: currentLocation,
-          liveLocationUrl,
-        },
-      });
+      const message = `🆘 EMERGENCY ALERT!\n\nI need help immediately. This is an automated SOS alert from SafeHer app.\n\n📍 Location: ${mapsUrl}`;
 
-      if (error) throw error;
+      // Use native SMS on Android/iOS
+      try {
+        await sms.sendToMultiple(phoneNumbers, message);
 
-      if (data?.success) {
-        toast.success('Emergency SMS sent to all contacts');
+        if (isNative()) {
+          toast.success('SMS app opened with emergency message');
+        } else {
+          toast.success('SMS composer opened');
+        }
         return true;
-      } else {
-        throw new Error(data?.error || 'Failed to send SMS');
+      } catch (error) {
+        console.error('SMS error:', error);
+        toast.error('Failed to open SMS app. Please check permissions.');
+        return false;
       }
     } catch (error) {
       console.error('SMS error:', error);
@@ -59,24 +61,24 @@ export function useSMS() {
 
     try {
       const phoneNumbers = contacts.map(c => c.phone);
-      const message = `📍 Location Update from SafeHer:\n\nI'm sharing my current location with you for safety.`;
+      const mapsUrl = `https://maps.google.com/?q=${currentLocation.latitude},${currentLocation.longitude}`;
+      const message = `📍 Location Update from SafeHer:\n\nI'm sharing my current location with you for safety.\n\nView location: ${mapsUrl}`;
 
-      const { data, error } = await supabase.functions.invoke('send-sms', {
-        body: {
-          phoneNumbers,
-          message,
-          location: currentLocation,
-          liveLocationUrl,
-        },
-      });
+      // Use native SMS
+      try {
+        await sms.sendToMultiple(phoneNumbers, message);
 
-      if (error) throw error;
-
-      if (data?.success) {
-        toast.success('Location shared with contacts');
+        if (isNative()) {
+          toast.success('SMS app opened with location');
+        } else {
+          toast.success('SMS composer opened');
+        }
         return true;
+      } catch (error) {
+        console.error('SMS error:', error);
+        toast.error('Failed to share location via SMS');
+        return false;
       }
-      return false;
     } catch (error) {
       console.error('Location SMS error:', error);
       toast.error('Failed to share location');
@@ -90,3 +92,4 @@ export function useSMS() {
     isSending,
   };
 }
+

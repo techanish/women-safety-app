@@ -16,27 +16,33 @@ const navItems = [
 
 export function BottomNav({ activeTab, onTabChange }: BottomNavProps) {
   return (
-    <nav className="fixed bottom-0 left-0 right-0 glass-strong pb-safe border-t border-border/50">
-      <div className="flex justify-around items-center h-16 px-4">
+    <nav className="fixed bottom-0 left-0 right-0 glass-strong pb-safe border-t-2 border-border/60 shadow-2xl">
+      <div className="flex justify-around items-center h-16 px-2">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
-          
+
           return (
             <button
               key={item.id}
               onClick={() => onTabChange(item.id)}
               className={cn(
-                "flex flex-col items-center gap-1 px-4 py-2 rounded-xl transition-all",
+                "flex flex-col items-center gap-1 px-3 py-2 rounded-xl transition-all relative",
                 isActive
-                  ? "text-accent"
-                  : "text-muted-foreground/80 hover:text-foreground transition-colors"
+                  ? "text-accent bg-accent/10 border border-accent/30"
+                  : "text-muted-foreground/80 hover:text-foreground hover:bg-card/50 transition-colors"
               )}
             >
-              <Icon className="w-5 h-5 transition-colors" />
-              <span className="text-xs font-medium">{item.label}</span>
+              <Icon className={cn(
+                "w-5 h-5 transition-colors",
+                isActive && "drop-shadow-lg"
+              )} />
+              <span className={cn(
+                "text-xs transition-all",
+                isActive ? "font-semibold" : "font-medium"
+              )}>{item.label}</span>
               {isActive && (
-                <div className="absolute bottom-1 w-1 h-1 rounded-full bg-accent" />
+                <div className="absolute -bottom-0.5 w-8 h-0.5 rounded-full bg-accent shadow-lg shadow-accent/50" />
               )}
             </button>
           );

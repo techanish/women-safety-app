@@ -13,9 +13,15 @@ dist-ssr
 *.local
 
 # Environment variables
+.env.example
 .env
 .env.local
 .env.*.local
+
+# Keystore files (sensitive - never commit!)
+*.jks
+*.keystore
+KEYSTORE_RECOVERY_INFO.txt
 
 # Editor directories and files
 .vscode/*
@@ -27,3 +33,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Android Studio
+*.apk
+*.aar

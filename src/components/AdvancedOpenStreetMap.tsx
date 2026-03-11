@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMap, useMapEvents } from 'react-leaflet';
 import {
   MapPin, Navigation, Share2, Search, Download, WifiOff, Trash2, HardDrive,
@@ -83,19 +83,48 @@ function MapClickHandler({ isAddingPin, onAddPin }: { isAddingPin: boolean; onAd
   return null;
 }
 
-// Recenter control - handles map recentering
+// Recenter control - handles map recentering (manual and automatic)
 function RecenterControl({ currentLocation, shouldRecenter, onRecentered }: {
   currentLocation: { latitude: number; longitude: number } | null;
   shouldRecenter: boolean;
   onRecentered: () => void;
 }) {
   const map = useMap();
+  const lastCenterRef = useRef<{ lat: number; lng: number } | null>(null);
 
+  // Auto-center when location first becomes available or changes significantly
+  useEffect(() => {
+    if (currentLocation && map) {
+      const hasMovedSignificantly =
+        lastCenterRef.current === null ||
+        Math.abs(lastCenterRef.current.lat - currentLocation.latitude) > 0.001 ||
+        Math.abs(lastCenterRef.current.lng - currentLocation.longitude) > 0.001;
+
+      if (hasMovedSignificantly) {
+        map.flyTo(
+          [currentLocation.latitude, currentLocation.longitude],
+          15,
+          { duration: 1.5 }
+        );
+        lastCenterRef.current = {
+          lat: currentLocation.latitude,
+          lng: currentLocation.longitude
+        };
+        console.log('🗺️ Auto-centered map on current location');
+      }
+    }
+  }, [currentLocation, map]);
+
+  // Manual recenter (from button)
   useEffect(() => {
     if (shouldRecenter && currentLocation) {
       map.flyTo([currentLocation.latitude, currentLocation.longitude], 15, {
         duration: 1.5
       });
+      lastCenterRef.current = {
+        lat: currentLocation.latitude,
+        lng: currentLocation.longitude
+      };
       onRecentered();
     }
   }, [shouldRecenter, currentLocation, map, onRecentered]);

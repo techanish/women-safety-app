@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from 'react';
 import { EmergencyContact, Location, SafeZone, CheckInTimer, AppSettings, SOSAlert, AlertHistory, AlertRecording } from '@/types/safety';
-import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/lib/toast';
 import { useGeofencing } from '@/hooks/useGeofencing';
+import { sms, isNative } from '@/lib/capacitor';
+import { Capacitor } from '@capacitor/core';
 
 interface SafetyContextType {
   // State
@@ -48,6 +49,7 @@ const defaultSettings: AppSettings = {
   language: 'en',
   sirenEnabled: true,
   backgroundTrackingEnabled: true,
+  backgroundVoiceDetectionEnabled: true,
   lowBatteryAlertEnabled: true,
   safeMode: false,
 };
@@ -65,14 +67,16 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
   const [isSendingSMS, setIsSendingSMS] = useState(false);
   const [alertHistory, setAlertHistory] = useState<AlertHistory[]>([]);
   const [currentAlertId, setCurrentAlertId] = useState<string | null>(null);
-  const [voiceDetectionEnabled, setVoiceDetectionEnabled] = useState(false);
+  // Initialize voice detection as enabled if voice command setting is on and not in safe mode
+  const [voiceDetectionEnabled, setVoiceDetectionEnabled] = useState(
+    defaultSettings.voiceCommandEnabled && !defaultSettings.safeMode
+  );
 
   // Geofencing integration - auto enable safe mode in safe zones
   const handleEnterSafeZone = useCallback((zone: SafeZone) => {
     toast.success(`Entered safe zone: ${zone.name}`);
     setIsSafeMode(true);
-    setVoiceDetectionEnabled(false);
-    // Disable camera and mic detection in safe mode
+    // Note: Voice detection continues even in safe zones - users can manually disable if needed
     setSettings(prev => ({
       ...prev,
       safeMode: true,
@@ -82,15 +86,11 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
   const handleExitSafeZone = useCallback((zone: SafeZone) => {
     toast.warning(`Left safe zone: ${zone.name}`);
     setIsSafeMode(false);
-    // Enable voice detection when outside safe zone
-    if (settings.voiceCommandEnabled) {
-      setVoiceDetectionEnabled(true);
-    }
     setSettings(prev => ({
       ...prev,
       safeMode: false,
     }));
-  }, [settings.voiceCommandEnabled]);
+  }, []);
 
   const { isInSafeZone, currentSafeZone } = useGeofencing({
     currentLocation,
@@ -149,12 +149,14 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Enable voice detection on startup if not in safe zone
+  // Sync voice detection state with settings and safe mode
   useEffect(() => {
-    if (!isInSafeZone && settings.voiceCommandEnabled && !isSafeMode) {
-      setVoiceDetectionEnabled(true);
-    }
-  }, [isInSafeZone, settings.voiceCommandEnabled, isSafeMode]);
+    // Voice detection should be enabled when:
+    // 1. Voice command is enabled in settings
+    // 2. Not in safe mode (user manually disabled safety features)
+    const shouldBeEnabled = settings.voiceCommandEnabled && !isSafeMode;
+    setVoiceDetectionEnabled(shouldBeEnabled);
+  }, [settings.voiceCommandEnabled, isSafeMode]);
 
   // Get Google Maps URL for current location
   const getGoogleMapsUrl = useCallback(() => {
@@ -170,40 +172,46 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
     }
 
     setIsSendingSMS(true);
-    
+
     try {
       const phoneNumbers = emergencyContacts.map(c => c.phone);
       const googleMapsUrl = getGoogleMapsUrl();
-      
-      const message = isLiveLocation 
+
+      const message = isLiveLocation
         ? `📍 Location Update from SafeHer:\n\nI'm sharing my current location with you for safety.\n\n${googleMapsUrl ? `📍 View my location: ${googleMapsUrl}` : ''}`
-        : `🆘 EMERGENCY ALERT!\n\nI need help immediately. This is an automated SOS alert from SafeHer app.\n\n${googleMapsUrl ? `📍 My current location: ${googleMapsUrl}` : ''}`;
+        : `🆘 EMERGENCY ALERT!\n\nI need help immediately. This is an automated SOS alert from SafeHer app.\n\n${googleMapsUrl ? `📍 My current location: ${googleMapsUrl}` : 'Location unavailable'}`;
 
-      const { data, error } = await supabase.functions.invoke('send-sms', {
-        body: {
-          phoneNumbers,
-          message,
-          location: currentLocation,
-          liveLocationUrl: googleMapsUrl,
-        },
-      });
+      // Use native SMS on Android/iOS
+      try {
+        const result = await sms.sendToMultiple(phoneNumbers, message);
 
-      if (error) throw error;
+        if (isNative()) {
+          toast.success(isLiveLocation
+            ? `Location sent to ${phoneNumbers.length} contact${phoneNumbers.length > 1 ? 's' : ''}`
+            : `🚨 Emergency SMS sent to ${phoneNumbers.length} contact${phoneNumbers.length > 1 ? 's' : ''}`);
+        } else {
+          toast.info('SMS composer opened - please send manually');
+        }
 
-      if (data?.success) {
-        toast.success(isLiveLocation ? 'Location shared with contacts' : 'Emergency SMS sent to all contacts');
         return true;
-      } else {
-        throw new Error(data?.error || 'Failed to send SMS');
+      } catch (error: any) {
+        console.error('❌ SMS send error:', error);
+        console.error('Error details:', {
+          message: error?.message,
+          code: error?.code,
+          stack: error?.stack
+        });
+        toast.error('Failed to send SMS: ' + (error?.message || 'Check permissions'));
+        return false;
       }
-    } catch (error) {
-      console.error('SMS error:', error);
-      toast.error('Failed to send SMS. Check your Fast2SMS configuration.');
+    } catch (error: any) {
+      console.error('❌ SMS preparation error:', error);
+      toast.error('Failed to prepare SMS: ' + (error?.message || 'Unknown error'));
       return false;
     } finally {
       setIsSendingSMS(false);
     }
-  }, [emergencyContacts, currentLocation, getGoogleMapsUrl]);
+  }, [emergencyContacts, getGoogleMapsUrl]);
 
   const addEmergencyContact = (contact: Omit<EmergencyContact, 'id'>) => {
     const newContact: EmergencyContact = {
@@ -292,11 +300,9 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
 
   const triggerSOS = useCallback(async (type: SOSAlert['triggerType']) => {
     if (isSOSActive) return; // Prevent multiple SOS triggers
-    
+
     setIsSOSActive(true);
-    
-    console.log('SOS Triggered:', type, currentLocation);
-    
+
     // Add to alert history and get the alert ID
     const alertId = addAlertToHistory({
       type: 'sos',
@@ -305,11 +311,24 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
       resolved: false,
       notes: `Triggered via ${type}`,
     });
-    
+
     setCurrentAlertId(alertId);
-    
-    // Send SMS to emergency contacts
-    await sendEmergencySMS(false);
+
+    // Send SMS to emergency contacts automatically (in background)
+    sendEmergencySMS(false).then(success => {
+      if (success) {
+        toast.success('Emergency alert sent to contacts');
+      } else {
+        console.error('❌ Failed to send emergency SMS');
+        toast.error('Failed to send SMS - please check permissions');
+      }
+    }).catch(error => {
+      console.error('❌ SMS sending error:', error);
+      toast.error('SMS error: ' + (error?.message || 'Unknown error'));
+    });
+
+    // Note: Recording is started by SOSActiveOverlay component
+    // which uses the currentAlertId to link recordings to this alert
   }, [isSOSActive, currentLocation, addAlertToHistory, sendEmergencySMS]);
 
   const cancelSOS = () => {
@@ -325,12 +344,12 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
     });
     setIsSOSActive(false);
     setCurrentAlertId(null);
-    
-    // Re-enable voice detection if it was enabled before SOS and not in safe zone
-    if (settings.voiceCommandEnabled && !isSafeMode && !isInSafeZone) {
+
+    // Re-enable voice detection if it was enabled before SOS
+    if (settings.voiceCommandEnabled && !isSafeMode) {
       setVoiceDetectionEnabled(true);
     }
-    
+
     toast.info('SOS cancelled');
   };
 
@@ -339,7 +358,7 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
       const newValue = !prev;
       if (newValue) {
         setVoiceDetectionEnabled(false);
-      } else if (settings.voiceCommandEnabled && !isInSafeZone) {
+      } else if (settings.voiceCommandEnabled) {
         setVoiceDetectionEnabled(true);
       }
       return newValue;
@@ -350,7 +369,7 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
     setIsSafeMode(value);
     if (value) {
       setVoiceDetectionEnabled(false);
-    } else if (settings.voiceCommandEnabled && !isInSafeZone) {
+    } else if (settings.voiceCommandEnabled) {
       setVoiceDetectionEnabled(true);
     }
   };
@@ -359,27 +378,46 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
     setSettings(prev => ({ ...prev, ...newSettings }));
   };
 
-  const shareLocation = async () => {
+  const shareLocation = useCallback(async () => {
+    if (!currentLocation) {
+      toast.error('Location not available');
+      return;
+    }
+
     const googleMapsUrl = getGoogleMapsUrl();
-    
-    // Try native share first if available
-    if (navigator.share && googleMapsUrl) {
+    if (!googleMapsUrl) {
+      toast.error('Unable to generate location link');
+      return;
+    }
+
+    // Action 1: Auto-send SMS to emergency contacts (always happens)
+    const smsPromise = sendEmergencySMS(true);
+
+    // Action 2: Show native share dialog (if available)
+    if (navigator.share && Capacitor.isNativePlatform()) {
       try {
         await navigator.share({
-          title: 'My Location - SafeHer',
-          text: 'I am sharing my live location with you.',
+          title: 'My Current Location - SafeHer',
+          text: `I'm sharing my live location with you for safety.\n\nView my location: ${googleMapsUrl}`,
           url: googleMapsUrl,
         });
-        toast.success('Location shared');
-        return;
-      } catch (e) {
-        // User cancelled or share not supported, fallback to SMS
+
+        // Wait for SMS to complete
+        const smsSuccess = await smsPromise;
+        if (smsSuccess) {
+          toast.success('Location shared with emergency contacts');
+        }
+      } catch (error: any) {
+        // User cancelled share dialog or API not available
+        // Still wait for SMS
+        await smsPromise;
       }
+    } else {
+      // On web, just wait for SMS and show info
+      await smsPromise;
+      toast.info('Location sent to emergency contacts via SMS');
     }
-    
-    // Send via SMS
-    await sendEmergencySMS(true);
-  };
+  }, [currentLocation, getGoogleMapsUrl, sendEmergencySMS]);
 
   return (
     <SafetyContext.Provider

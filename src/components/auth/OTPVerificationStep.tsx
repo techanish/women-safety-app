@@ -2,13 +2,13 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Shield, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
-import { verifyOTP } from '@/integrations/clerk';
+import { verifyOTP, signInWithPhone } from '@/lib/supabase';
 import { toast } from '@/lib/toast';
 
 interface OTPVerificationStepProps {
   phoneNumber: string;
   sessionId: string;
-  onSuccess: (clerkUserId: string, sessionToken: string) => void;
+  onSuccess: (userId: string, sessionToken: string) => void;
   onBack: () => void;
 }
 
@@ -46,23 +46,35 @@ export function OTPVerificationStep({
     setError('');
 
     try {
-      const result = await verifyOTP(sessionId, otp, phoneNumber);
+      // Add timeout to prevent hanging
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Verification timeout')), 30000)
+      );
 
-      if (result && result.clerkUserId && result.sessionToken) {
+      const verifyPromise = verifyOTP(phoneNumber, otp);
+
+      const result = await Promise.race([verifyPromise, timeoutPromise]) as any;
+
+      if (result && result.session) {
         toast.success('Phone number verified!');
-        onSuccess(result.clerkUserId, result.sessionToken);
+        // Pass user ID and session token
+        onSuccess(result.session.user.id, result.session.access_token);
       } else {
         setError('Invalid OTP. Please try again.');
         setOtp(''); // Clear OTP for retry
+        setIsVerifying(false);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error verifying OTP:', err);
-      setError('Verification failed. Please try again.');
+      if (err.message === 'Verification timeout') {
+        setError('Verification timed out. Please try again.');
+      } else {
+        setError(err.message || 'Verification failed. Please try again.');
+      }
       setOtp(''); // Clear OTP for retry
-    } finally {
       setIsVerifying(false);
     }
-  }, [otp, sessionId, phoneNumber, onSuccess]);
+  }, [otp, phoneNumber, onSuccess]);
 
   // Auto-submit when OTP is complete
   useEffect(() => {
@@ -75,21 +87,15 @@ export function OTPVerificationStep({
     if (!canResend) return;
 
     try {
-      const { sendOTP } = await import('@/integrations/clerk');
-      const result = await sendOTP(phoneNumber);
-
-      if (result) {
-        toast.success('New OTP sent!');
-        setCanResend(false);
-        setResendCountdown(60);
-        setOtp('');
-        setError('');
-      } else {
-        toast.error('Failed to resend OTP');
-      }
-    } catch (err) {
+      await signInWithPhone(phoneNumber);
+      toast.success('New OTP sent!');
+      setCanResend(false);
+      setResendCountdown(60);
+      setOtp('');
+      setError('');
+    } catch (err: any) {
       console.error('Error resending OTP:', err);
-      toast.error('Failed to resend OTP');
+      toast.error(err.message || 'Failed to resend OTP');
     }
   };
 

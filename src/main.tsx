@@ -2,6 +2,10 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
 import { registerServiceWorker } from "./lib/serviceWorker";
+import { initializeCapacitor } from "./lib/capacitor";
+
+// Initialize Capacitor for native features
+initializeCapacitor().catch(console.error);
 
 createRoot(document.getElementById("root")!).render(<App />);
 

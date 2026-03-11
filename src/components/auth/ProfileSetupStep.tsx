@@ -54,6 +54,9 @@ export function ProfileSetupStep({
   const [profilePhoto, setProfilePhoto] = useState<string>(initialData?.profilePhoto || '');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Check if this is an edit (existing profile) or new profile
+  const isEditing = !!initialData && !!initialData.name;
+
   const {
     register,
     handleSubmit,
@@ -127,10 +130,14 @@ export function ProfileSetupStep({
           <div className="p-2 rounded-full bg-primary/10">
             <User className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
           </div>
-          <h3 className="text-base sm:text-lg font-semibold">Complete Your Profile</h3>
+          <h3 className="text-base sm:text-lg font-semibold">
+            {isEditing ? 'Update Your Profile' : 'Complete Your Profile'}
+          </h3>
         </div>
         <p className="text-xs sm:text-sm text-muted-foreground">
-          This information helps emergency contacts and authorities assist you better
+          {isEditing
+            ? 'Review and update your emergency information'
+            : 'This information helps emergency contacts and authorities assist you better'}
         </p>
       </div>
 
@@ -263,10 +270,10 @@ export function ProfileSetupStep({
               }}
               disabled={isSubmitting}
             >
-              <SelectTrigger>
+              <SelectTrigger id="gender">
                 <SelectValue placeholder="Select" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="z-[100]">
                 <SelectItem value="male">Male</SelectItem>
                 <SelectItem value="female">Female</SelectItem>
                 <SelectItem value="other">Other</SelectItem>
@@ -286,10 +293,10 @@ export function ProfileSetupStep({
             onValueChange={setSelectedBloodGroup}
             disabled={isSubmitting}
           >
-            <SelectTrigger>
+            <SelectTrigger id="bloodGroup">
               <SelectValue placeholder="Select blood group" />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper" className="z-[100]">
               <SelectItem value="A+">A+</SelectItem>
               <SelectItem value="A-">A-</SelectItem>
               <SelectItem value="B+">B+</SelectItem>
@@ -351,10 +358,10 @@ export function ProfileSetupStep({
             {isSubmitting ? (
               <>
                 <span className="animate-spin mr-2">⏳</span>
-                Saving Profile...
+                {isEditing ? 'Updating Profile...' : 'Saving Profile...'}
               </>
             ) : (
-              'Complete Profile'
+              <>{isEditing ? 'Update Profile' : 'Complete Profile'}</>
             )}
           </Button>
 
@@ -366,7 +373,7 @@ export function ProfileSetupStep({
               disabled={isSubmitting}
               className="w-full"
             >
-              Skip for Now
+              {isEditing ? 'Continue Without Updating' : 'Skip for Now'}
             </Button>
           )}
         </div>
@@ -378,17 +385,18 @@ export function ProfileSetupStep({
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
               <AlertCircle className="w-5 h-5 text-destructive" />
-              Skip Profile Setup?
+              {isEditing ? 'Continue Without Updating?' : 'Skip Profile Setup?'}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Your profile information helps emergency contacts and authorities assist you
-              better during emergencies. You can complete it later in Settings.
+              {isEditing
+                ? 'Your profile information helps emergency contacts and authorities assist you better during emergencies.'
+                : 'Your profile information helps emergency contacts and authorities assist you better during emergencies. You can complete it later in Settings.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Continue Setup</AlertDialogCancel>
+            <AlertDialogCancel>{isEditing ? 'Go Back' : 'Continue Setup'}</AlertDialogCancel>
             <AlertDialogAction onClick={handleSkip} className="bg-destructive hover:bg-destructive/90">
-              Skip Anyway
+              {isEditing ? 'Continue Anyway' : 'Skip Anyway'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
